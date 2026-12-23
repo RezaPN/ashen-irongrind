@@ -1,0 +1,12 @@
+export type ClientTabId =
+  | 'sanctum'
+  | 'contracts'
+  | 'battle'
+  | 'grind'
+  | 'provisions'
+  | 'fatigue'
+  | 'chronicles'
+  | 'legends'
+  | 'shrine'
+  | 'colossus'
+  | 'profile'
