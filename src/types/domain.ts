@@ -321,6 +321,7 @@ export interface WorkoutLogExercise {
   exerciseId: string
   exerciseName: string
   sets: PerformedSet[]
+  evidenceVideoUrl?: string
 }
 
 export type WorkoutLogSource = 'assigned' | 'independent' | 'seed'

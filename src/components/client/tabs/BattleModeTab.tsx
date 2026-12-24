@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Dumbbell,
   Flame,
@@ -62,6 +63,7 @@ interface BattleExerciseDraft {
   notes: string | null
   rampWeights: number[]
   sets: BattleSetDraft[]
+  evidenceVideoUrl: string
 }
 
 function formatTargetSet(set: WorkoutSet): string {
@@ -127,6 +129,7 @@ function buildBattleDraft(
       notes: exercise.notes ?? null,
       rampWeights: sets.filter((set) => set.isRamp).map((set) => set.weightKg),
       sets,
+      evidenceVideoUrl: '',
     }
   })
 }
@@ -184,6 +187,9 @@ function BattleSession({
   )
   const [requestId] = useState(() => createId('BATTLE'))
   const [evidenceUrl, setEvidenceUrl] = useState('')
+  const [openExerciseEvidence, setOpenExerciseEvidence] = useState<
+    Record<string, boolean>
+  >({})
   const [notes, setNotes] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState<BattleWorkoutResult | null>(null)
@@ -246,6 +252,14 @@ function BattleSession({
     )
   }
 
+  const updateExerciseEvidence = (exerciseIndex: number, value: string) => {
+    setSetDrafts((previous) =>
+      previous.map((exercise, index) =>
+        index !== exerciseIndex ? exercise : { ...exercise, evidenceVideoUrl: value },
+      ),
+    )
+  }
+
   const loadRest = (seconds: number) => {
     primeAudio()
     setTimerRunning(false)
@@ -281,13 +295,32 @@ function BattleSession({
       setFormError('Check off at least one working set before sending for judgment.')
       return
     }
-    const result = submitBattleWorkout({
-      characterId: character.id,
-      programId,
-      sessionId: session.id,
-      requestId,
-      exercises: setDrafts.map((exercise) => ({
+    const exercises: Array<{
+      exerciseId: string
+      evidenceVideoUrl: string | null
+      sets: Array<{
+        weightKg?: number
+        reps?: number
+        durationMinutes?: number
+        distanceKm?: number
+        isWarmup: boolean
+        label: string
+        restSeconds: number
+        completed: boolean
+      }>
+    }> = []
+    for (const exercise of setDrafts) {
+      const raw = exercise.evidenceVideoUrl.trim()
+      const safe = raw.length === 0 ? null : getSafeVideoLink(raw)
+      if (raw.length > 0 && !safe) {
+        setFormError(
+          `Invalid form-check video link for ${exercise.exerciseName}. Use a YouTube watch / youtu.be / shorts link or another valid http(s) URL.`,
+        )
+        return
+      }
+      exercises.push({
         exerciseId: exercise.exerciseId,
+        evidenceVideoUrl: safe?.url ?? null,
         sets: exercise.sets.map((set) => ({
           weightKg: set.modality === 'strength' ? set.weightKg : undefined,
           reps: set.modality === 'strength' ? set.reps : undefined,
@@ -299,7 +332,14 @@ function BattleSession({
           restSeconds: set.restSeconds,
           completed: set.completed,
         })),
-      })),
+      })
+    }
+    const result = submitBattleWorkout({
+      characterId: character.id,
+      programId,
+      sessionId: session.id,
+      requestId,
+      exercises,
       evidenceVideoUrl: evidenceSafe?.url ?? null,
       notes,
     })
@@ -485,6 +525,13 @@ function BattleSession({
                   const rampSets = exercise.sets.filter((set) => set.isRamp)
                   const otherSets = exercise.sets.filter((set) => !set.isRamp)
                   const rampDone = rampSets.filter((set) => set.completed).length
+                  const evidenceKey = `${exercise.exerciseId}-${exerciseIndex}`
+                  const evidenceRaw = exercise.evidenceVideoUrl.trim()
+                  const exerciseEvidenceSafe =
+                    evidenceRaw.length === 0 ? null : getSafeVideoLink(evidenceRaw)
+                  const exerciseEvidenceInvalid =
+                    evidenceRaw.length > 0 && !exerciseEvidenceSafe
+                  const evidencePanelOpen = Boolean(openExerciseEvidence[evidenceKey])
                   return (
                     <article
                       key={`${exercise.exerciseId}-${exerciseIndex}`}
@@ -559,6 +606,75 @@ function BattleSession({
                           {exercise.notes}
                         </p>
                       ) : null}
+
+                      <div className="mt-3 border-t border-white/10 pt-3">
+                        <button
+                          type="button"
+                          aria-expanded={evidencePanelOpen}
+                          aria-controls={`battle-exercise-evidence-${evidenceKey}`}
+                          onClick={() =>
+                            setOpenExerciseEvidence((previous) => ({
+                              ...previous,
+                              [evidenceKey]: !previous[evidenceKey],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-bone-300 transition hover:border-ember-400/45 hover:text-bone-50"
+                        >
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform ${
+                              evidencePanelOpen ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                          + Form-Check Video (optional)
+                          {exerciseEvidenceSafe ? (
+                            <span className="ml-1 rounded-full border border-tide-400/40 bg-tide-400/10 px-1.5 py-0.5 text-[9px] font-bold text-tide-200 uppercase">
+                              Attached
+                            </span>
+                          ) : null}
+                        </button>
+                        {evidencePanelOpen ? (
+                          <div
+                            id={`battle-exercise-evidence-${evidenceKey}`}
+                            className="mt-2"
+                          >
+                            <label
+                              htmlFor={`battle-exercise-evidence-input-${evidenceKey}`}
+                              className="sr-only"
+                            >
+                              {exercise.exerciseName} form-check video URL
+                            </label>
+                            <input
+                              id={`battle-exercise-evidence-input-${evidenceKey}`}
+                              type="url"
+                              placeholder="https://www.youtube.com/watch?v=… / youtu.be / shorts"
+                              value={exercise.evidenceVideoUrl}
+                              onChange={(event) =>
+                                updateExerciseEvidence(exerciseIndex, event.target.value)
+                              }
+                              aria-invalid={exerciseEvidenceInvalid}
+                              aria-describedby={`battle-exercise-evidence-help-${evidenceKey}`}
+                              className={`w-full rounded-lg border bg-ash-950/80 px-3 py-2 text-xs text-bone-50 placeholder:text-bone-600 focus:ring-2 focus:ring-ember-500/20 focus:outline-none ${
+                                exerciseEvidenceInvalid
+                                  ? 'border-crimson-500/60'
+                                  : 'border-white/15 focus:border-ember-400/60'
+                              }`}
+                            />
+                            <p
+                              id={`battle-exercise-evidence-help-${evidenceKey}`}
+                              className={`mt-1.5 text-[10px] ${
+                                exerciseEvidenceInvalid ? 'text-crimson-300' : 'text-bone-500'
+                              }`}
+                            >
+                              {exerciseEvidenceInvalid
+                                ? 'Invalid link. Use YouTube watch / youtu.be / shorts or another safe http(s) URL.'
+                                : exerciseEvidenceSafe
+                                  ? 'Valid form-check link attached to this exercise.'
+                                  : 'Optional per-exercise form-check video shown inline to your trainer.'}
+                            </p>
+                          </div>
+                        ) : null}
+                      </div>
                     </article>
                   )
                 })}
@@ -570,7 +686,7 @@ function BattleSession({
                 htmlFor="battle-evidence-url"
                 className="block text-xs font-bold tracking-wide text-bone-100 uppercase"
               >
-                Evidence Video URL (optional)
+                Evidence Video URL (optional session-level fallback)
               </label>
               <input
                 id="battle-evidence-url"
@@ -594,7 +710,7 @@ function BattleSession({
               >
                 {evidenceInvalid
                   ? 'Invalid link. Use YouTube watch / youtu.be / shorts or another safe http(s) URL.'
-                  : 'Optional form-check video. Links are validated before they are stored or rendered.'}
+                  : 'Optional session-level form-check video. Per-exercise videos above are shown inline to your trainer; links are validated before they are stored or rendered.'}
               </p>
 
               <label

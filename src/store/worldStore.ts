@@ -110,6 +110,7 @@ export interface PerformedSetInput {
 export interface WorkoutExerciseInput {
   exerciseId: string
   sets: PerformedSetInput[]
+  evidenceVideoUrl?: string | null
 }
 
 export interface BattleWorkoutInput {
@@ -485,10 +486,18 @@ function buildLogExercises(
       restSeconds: set.restSeconds,
       completed: set.completed,
     }))
+    const exerciseEvidence = normalizeEvidenceUrl(input.evidenceVideoUrl)
+    if (!exerciseEvidence.ok) {
+      return {
+        ok: false,
+        error: `${codexEntry.name}: ${exerciseEvidence.error}`,
+      }
+    }
     exercises.push({
       exerciseId: codexEntry.id,
       exerciseName: codexEntry.name,
       sets,
+      ...(exerciseEvidence.url ? { evidenceVideoUrl: exerciseEvidence.url } : {}),
     })
   }
 

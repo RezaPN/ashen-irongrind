@@ -166,6 +166,8 @@ function ReviewItemCard({ item, clientName, prs }: ReviewItemCardProps) {
   const isContract = item.kind === 'contract'
   const log = item.log
   const warmup = log ? getWarmupSummary(log) : { total: 0, completed: 0 }
+  const hasExerciseEvidence =
+    log?.exercises.some((exercise) => Boolean(exercise.evidenceVideoUrl)) ?? false
 
   const announce = (next: ResultBanner) => {
     setResult(next)
@@ -447,6 +449,19 @@ function ReviewItemCard({ item, clientName, prs }: ReviewItemCardProps) {
                       </li>
                     ))}
                   </ul>
+                  {exercise.evidenceVideoUrl ? (
+                    <div className="mt-2.5 max-w-xl rounded-lg border border-slate-200 bg-white p-2.5">
+                      <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-slate-500 uppercase">
+                        <PlayCircle className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
+                        Form-Check Video · {exercise.exerciseName}
+                      </p>
+                      <VideoEmbedPreview
+                        url={exercise.evidenceVideoUrl}
+                        title={`Form-check video for ${exercise.exerciseName}`}
+                        theme="light"
+                      />
+                    </div>
+                  ) : null}
                 </div>
               )
             })}
@@ -478,7 +493,7 @@ function ReviewItemCard({ item, clientName, prs }: ReviewItemCardProps) {
               </div>
             ) : null}
           </div>
-        ) : (
+        ) : hasExerciseEvidence ? null : (
           <p className="text-xs text-slate-500">No evidence video attached.</p>
         )}
 
