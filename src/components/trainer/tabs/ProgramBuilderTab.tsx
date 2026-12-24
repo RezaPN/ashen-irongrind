@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Dumbbell,
   Flame,
   Plus,
@@ -344,21 +346,41 @@ function draftToSaveInput(draft: DraftProgram) {
   }
 }
 
+function getShortSessionTitle(session: DraftSession): string {
+  const parts = session.title
+    .split('—')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+  if (
+    parts.length > 1 &&
+    parts[0].toLowerCase() !== session.dayLabel.trim().toLowerCase()
+  ) {
+    return parts[0]
+  }
+  return session.title.trim() || 'Untitled Session'
+}
+
 export function ProgramBuilderTab() {
   const workoutPrograms = useWorldStore((state) => state.workoutPrograms)
   const characters = useWorldStore((state) => state.characters)
   const exerciseCodex = useWorldStore((state) => state.exerciseCodex)
   const saveWorkoutProgram = useWorldStore((state) => state.saveWorkoutProgram)
 
+  const firstProgram = workoutPrograms[0]
   const [draft, setDraft] = useState<DraftProgram>(() =>
-    workoutPrograms[0] ? draftFromProgram(workoutPrograms[0]) : createEmptyDraft(),
+    firstProgram ? draftFromProgram(firstProgram) : createEmptyDraft(),
   )
   const [dirty, setDirty] = useState(false)
   const [saveState, setSaveState] = useState<{ status: SaveStatus; message: string }>({
     status: 'saved',
     message: 'Loaded from WorldState',
   })
-  const [activeSessionId, setActiveSessionId] = useState('')
+  const [activeSessionId, setActiveSessionId] = useState(
+    () => firstProgram?.sessions[0]?.id ?? '',
+  )
+  const [expandedExerciseId, setExpandedExerciseId] = useState<string | null>(
+    () => firstProgram?.sessions[0]?.exercises[0]?.id ?? null,
+  )
   const [pickerSearch, setPickerSearch] = useState('')
 
   useEffect(() => {
@@ -382,6 +404,9 @@ export function ProgramBuilderTab() {
     draft.sessions.find((session) => session.id === activeSessionId) ??
     draft.sessions[0] ??
     null
+  const activeSessionIndex = activeSession
+    ? draft.sessions.findIndex((session) => session.id === activeSession.id)
+    : 0
 
   const updateDraft = (updater: (previous: DraftProgram) => DraftProgram) => {
     setDraft((previous) => updater(previous))
@@ -401,12 +426,20 @@ export function ProgramBuilderTab() {
     }))
   }
 
+  const selectSession = (sessionId: string) => {
+    const session = draft.sessions.find((entry) => entry.id === sessionId)
+    if (!session) return
+    setActiveSessionId(session.id)
+    setExpandedExerciseId(session.exercises[0]?.id ?? null)
+  }
+
   const loadProgram = (program: WorkoutProgram) => {
     const next = draftFromProgram(program)
     setDraft(next)
     setDirty(false)
     setSaveState({ status: 'saved', message: 'Loaded from WorldState' })
     setActiveSessionId(next.sessions[0]?.id ?? '')
+    setExpandedExerciseId(next.sessions[0]?.exercises[0]?.id ?? null)
     setPickerSearch('')
   }
 
@@ -419,6 +452,7 @@ export function ProgramBuilderTab() {
       message: 'New draft — edits save live to WorldState',
     })
     setActiveSessionId(next.sessions[0]?.id ?? '')
+    setExpandedExerciseId(null)
     setPickerSearch('')
   }
 
@@ -444,17 +478,20 @@ export function ProgramBuilderTab() {
       return { ...previous, sessions, sessionsPerWeek: String(sessions.length) }
     })
     setActiveSessionId(newSession.id)
+    setExpandedExerciseId(null)
   }
 
   const removeSession = (sessionId: string) => {
     if (draft.sessions.length <= 1) return
+    const remaining = draft.sessions.filter((session) => session.id !== sessionId)
     updateDraft((previous) => {
       const sessions = previous.sessions.filter((session) => session.id !== sessionId)
       return { ...previous, sessions, sessionsPerWeek: String(sessions.length) }
     })
     if (activeSession?.id === sessionId) {
-      const remaining = draft.sessions.filter((session) => session.id !== sessionId)
-      setActiveSessionId(remaining[0]?.id ?? '')
+      const nextActive = remaining[0] ?? null
+      setActiveSessionId(nextActive?.id ?? '')
+      setExpandedExerciseId(nextActive?.exercises[0]?.id ?? null)
     }
   }
 
@@ -472,9 +509,14 @@ export function ProgramBuilderTab() {
           : entry,
       ),
     }))
+    setExpandedExerciseId(draftExercise.id)
   }
 
   const removeExercise = (sessionId: string, exerciseId: string) => {
+    const session = draft.sessions.find((entry) => entry.id === sessionId)
+    const remaining = session
+      ? session.exercises.filter((exercise) => exercise.id !== exerciseId)
+      : []
     updateDraft((previous) => ({
       ...previous,
       sessions: previous.sessions.map((session) =>
@@ -488,6 +530,9 @@ export function ProgramBuilderTab() {
           : session,
       ),
     }))
+    if (expandedExerciseId === exerciseId) {
+      setExpandedExerciseId(remaining[0]?.id ?? null)
+    }
   }
 
   const updateExerciseSets = (
@@ -773,189 +818,272 @@ export function ProgramBuilderTab() {
           </section>
 
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">Weekly Sessions</h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Edit targets, rest per set, and warm-up ramp rows. Changes save live to the shared WorldState.
-                </p>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">Weekly Sessions</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Pick a day below — the editor and Codex Picker target follow your selection automatically.
+                  </p>
+                </div>
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                  {draft.sessions.length} {draft.sessions.length === 1 ? 'session' : 'sessions'}
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={addSession}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+
+              <div
+                role="group"
+                aria-label="Weekly day sessions"
+                className="mt-3 flex items-stretch gap-2 overflow-x-auto pb-1"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Add Session
-              </button>
+                {draft.sessions.map((session, sessionIndex) => {
+                  const isSelected = activeSession?.id === session.id
+                  const shortTitle = getShortSessionTitle(session)
+                  return (
+                    <button
+                      key={session.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`${session.dayLabel || `Day ${sessionIndex + 1}`} · ${session.title} · ${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'}`}
+                      onClick={() => selectSession(session.id)}
+                      className={`min-w-[178px] max-w-[240px] shrink-0 rounded-xl border px-3 py-2.5 text-left transition ${
+                        isSelected
+                          ? 'border-teal-600 bg-teal-50/80 shadow-sm'
+                          : 'border-slate-200 bg-white hover:border-teal-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span
+                          className={`truncate text-[10px] font-bold tracking-[0.14em] uppercase ${
+                            isSelected ? 'text-teal-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {session.dayLabel || `Day ${sessionIndex + 1}`}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                            isSelected
+                              ? 'bg-teal-700 text-white'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {session.exercises.length} ex
+                        </span>
+                      </span>
+                      <span
+                        className={`mt-1 block truncate text-xs font-semibold ${
+                          isSelected ? 'text-teal-950' : 'text-slate-800'
+                        }`}
+                        title={session.title}
+                      >
+                        {shortTitle}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10px] text-slate-500">
+                        {session.exercises.length === 0
+                          ? 'No exercises yet'
+                          : `${session.exercises.length} exercise${session.exercises.length === 1 ? '' : 's'} · ${session.workoutType}`}
+                      </span>
+                    </button>
+                  )
+                })}
+                <button
+                  type="button"
+                  onClick={addSession}
+                  className="inline-flex min-w-[132px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 transition hover:border-teal-400 hover:bg-teal-50 hover:text-teal-800"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add Session
+                </button>
+              </div>
             </div>
 
-            {draft.sessions.map((session, sessionIndex) => {
-              const isActiveSession = activeSession?.id === session.id
-              return (
-                <article
-                  key={session.id}
-                  className={`rounded-xl border bg-white p-4 shadow-sm transition ${
-                    isActiveSession ? 'border-teal-400' : 'border-slate-200'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        aria-pressed={isActiveSession}
-                        onClick={() => setActiveSessionId(session.id)}
-                        className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-wide uppercase transition ${
-                          isActiveSession
-                            ? 'border-teal-700 bg-teal-700 text-white'
-                            : 'border-slate-200 bg-white text-slate-500 hover:border-teal-300 hover:text-teal-700'
-                        }`}
-                      >
-                        {isActiveSession ? 'Picker Target' : 'Use for Picker'}
-                      </button>
-                      <input
-                        aria-label={`Session ${sessionIndex + 1} day label`}
-                        type="text"
-                        value={session.dayLabel}
-                        onChange={(event) =>
-                          updateSession(session.id, { dayLabel: event.target.value })
-                        }
-                        className={`${SMALL_INPUT_CLASS} w-24`}
-                      />
-                      <input
-                        aria-label={`Session ${sessionIndex + 1} title`}
-                        type="text"
-                        value={session.title}
-                        onChange={(event) =>
-                          updateSession(session.id, { title: event.target.value })
-                        }
-                        className={`${SMALL_INPUT_CLASS} w-64 font-semibold`}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={draft.sessions.length <= 1}
-                      onClick={() => removeSession(session.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+            {activeSession ? (
+              <article className="rounded-xl border border-teal-400 bg-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-teal-700 uppercase">
+                      Selected Session
+                    </span>
+                    <input
+                      aria-label={`Session ${activeSessionIndex + 1} day label`}
+                      type="text"
+                      value={activeSession.dayLabel}
+                      onChange={(event) =>
+                        updateSession(activeSession.id, {
+                          dayLabel: event.target.value,
+                        })
+                      }
+                      className={`${SMALL_INPUT_CLASS} w-24`}
+                    />
+                    <input
+                      aria-label={`Session ${activeSessionIndex + 1} title`}
+                      type="text"
+                      value={activeSession.title}
+                      onChange={(event) =>
+                        updateSession(activeSession.id, { title: event.target.value })
+                      }
+                      className={`${SMALL_INPUT_CLASS} w-64 font-semibold`}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={draft.sessions.length <= 1}
+                    onClick={() => removeSession(activeSession.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                    Remove Session
+                  </button>
+                </div>
+
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Focus
+                    </label>
+                    <input
+                      type="text"
+                      value={activeSession.focus}
+                      onChange={(event) =>
+                        updateSession(activeSession.id, { focus: event.target.value })
+                      }
+                      className={SMALL_INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Workout Type
+                    </label>
+                    <select
+                      value={activeSession.workoutType}
+                      onChange={(event) =>
+                        updateSession(activeSession.id, {
+                          workoutType: event.target.value as WorkoutType,
+                        })
+                      }
+                      className={SMALL_INPUT_CLASS}
                     >
-                      <X className="h-3 w-3" aria-hidden="true" />
-                      Remove Session
-                    </button>
+                      {WORKOUT_TYPES.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
-                        Focus
-                      </label>
-                      <input
-                        type="text"
-                        value={session.focus}
-                        onChange={(event) =>
-                          updateSession(session.id, { focus: event.target.value })
-                        }
-                        className={SMALL_INPUT_CLASS}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
-                        Workout Type
-                      </label>
-                      <select
-                        value={session.workoutType}
-                        onChange={(event) =>
-                          updateSession(session.id, {
-                            workoutType: event.target.value as WorkoutType,
-                          })
-                        }
-                        className={SMALL_INPUT_CLASS}
-                      >
-                        {WORKOUT_TYPES.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
-                        Est. Minutes
-                      </label>
-                      <input
-                        type="number"
-                        min={5}
-                        value={session.estimatedMinutes}
-                        onChange={(event) =>
-                          updateSession(session.id, {
-                            estimatedMinutes: event.target.value,
-                          })
-                        }
-                        className={SMALL_INPUT_CLASS}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
-                        Base Souls
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={session.soulsReward}
-                        onChange={(event) =>
-                          updateSession(session.id, { soulsReward: event.target.value })
-                        }
-                        className={SMALL_INPUT_CLASS}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
-                        Exercises
-                      </label>
-                      <div className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs text-slate-600">
-                        {session.exercises.length} in session
-                      </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Est. Minutes
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      value={activeSession.estimatedMinutes}
+                      onChange={(event) =>
+                        updateSession(activeSession.id, {
+                          estimatedMinutes: event.target.value,
+                        })
+                      }
+                      className={SMALL_INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Base Souls
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={activeSession.soulsReward}
+                      onChange={(event) =>
+                        updateSession(activeSession.id, {
+                          soulsReward: event.target.value,
+                        })
+                      }
+                      className={SMALL_INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Exercises
+                    </label>
+                    <div className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs text-slate-600">
+                      {activeSession.exercises.length} in session
                     </div>
                   </div>
+                </div>
 
-                  <div className="mt-4 space-y-3">
-                    {session.exercises.length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">
-                        No exercises yet. Use the Codex of Techniques picker to add one.
-                      </p>
-                    ) : (
-                      session.exercises.map((exercise) => {
+                <div className="mt-4 space-y-3">
+                  {activeSession.exercises.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">
+                      No exercises yet. Use the Codex of Techniques picker to add one to{' '}
+                      {activeSession.dayLabel}.
+                    </p>
+                  ) : (
+                    activeSession.exercises.map((exercise) => {
                         const codexEntry = exerciseCodex.find(
                           (entry) => entry.id === exercise.exerciseId,
                         )
                         const modality = getModality(codexEntry)
                         const rampPreview = getRampPreview(exercise.sets)
+                        const isExpanded = expandedExerciseId === exercise.id
+                        const panelId = `program-exercise-panel-${exercise.id}`
                         return (
                           <div
                             key={exercise.id}
-                            className="rounded-lg border border-slate-200 bg-slate-50/50 p-3"
+                            className={`rounded-lg border bg-slate-50/50 transition ${
+                              isExpanded
+                                ? 'border-teal-300 shadow-sm'
+                                : 'border-slate-200'
+                            }`}
                           >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <p className="text-sm font-semibold text-slate-900">
-                                  {codexEntry?.name ?? exercise.exerciseId}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-slate-500">
-                                  {codexEntry?.loreName ?? 'Codex exercise'} ·{' '}
-                                  {codexEntry?.primaryMuscle ?? '—'} ·{' '}
-                                  {codexEntry?.category ?? '—'}
-                                </p>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {rampPreview ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
-                                    <Flame className="h-3 w-3" aria-hidden="true" />
-                                    Ramp {rampPreview}
+                            <div className="flex items-start justify-between gap-2 p-3">
+                              <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                aria-controls={panelId}
+                                onClick={() =>
+                                  setExpandedExerciseId(isExpanded ? null : exercise.id)
+                                }
+                                className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                              >
+                                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500">
+                                  {isExpanded ? (
+                                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                  )}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex flex-wrap items-center gap-1.5">
+                                    <span className="truncate text-sm font-semibold text-slate-900">
+                                      {codexEntry?.name ?? exercise.exerciseId}
+                                    </span>
+                                    <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                      {exercise.sets.length}{' '}
+                                      {exercise.sets.length === 1 ? 'set' : 'sets'}
+                                    </span>
+                                    {rampPreview ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
+                                        <Flame className="h-3 w-3" aria-hidden="true" />
+                                        Ramp {rampPreview}
+                                      </span>
+                                    ) : null}
                                   </span>
-                                ) : null}
+                                  <span className="mt-0.5 block truncate text-[11px] text-slate-500">
+                                    {codexEntry?.loreName ?? 'Codex exercise'} ·{' '}
+                                    {codexEntry?.primaryMuscle ?? '—'} ·{' '}
+                                    {codexEntry?.category ?? '—'}
+                                  </span>
+                                </span>
+                              </button>
+                              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                                 {modality === 'strength' ? (
                                   <button
                                     type="button"
-                                    onClick={() => addRamp(session, exercise)}
+                                    onClick={() => {
+                                      setExpandedExerciseId(exercise.id)
+                                      addRamp(activeSession, exercise)
+                                    }}
                                     className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-50"
                                   >
                                     <Flame className="h-3 w-3" aria-hidden="true" />
@@ -964,7 +1092,7 @@ export function ProgramBuilderTab() {
                                 ) : null}
                                 <button
                                   type="button"
-                                  onClick={() => removeExercise(session.id, exercise.id)}
+                                  onClick={() => removeExercise(activeSession.id, exercise.id)}
                                   className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                                 >
                                   <X className="h-3 w-3" aria-hidden="true" />
@@ -973,7 +1101,9 @@ export function ProgramBuilderTab() {
                               </div>
                             </div>
 
-                            <div className="mt-3 space-y-2">
+                            {isExpanded ? (
+                              <div id={panelId} className="border-t border-slate-200 p-3 pt-3">
+                                <div className="space-y-2">
                               {exercise.sets.map((set, setIndex) => (
                                 <div
                                   key={set.id}
@@ -988,7 +1118,7 @@ export function ProgramBuilderTab() {
                                       type="text"
                                       value={set.label}
                                       onChange={(event) =>
-                                        updateSet(session.id, exercise.id, set.id, {
+                                        updateSet(activeSession.id, exercise.id, set.id, {
                                           label: event.target.value,
                                         })
                                       }
@@ -1010,7 +1140,7 @@ export function ProgramBuilderTab() {
                                           step={0.5}
                                           value={set.weightKg}
                                           onChange={(event) =>
-                                            updateSet(session.id, exercise.id, set.id, {
+                                            updateSet(activeSession.id, exercise.id, set.id, {
                                               weightKg: event.target.value,
                                             })
                                           }
@@ -1028,7 +1158,7 @@ export function ProgramBuilderTab() {
                                           step={1}
                                           value={set.reps}
                                           onChange={(event) =>
-                                            updateSet(session.id, exercise.id, set.id, {
+                                            updateSet(activeSession.id, exercise.id, set.id, {
                                               reps: event.target.value,
                                             })
                                           }
@@ -1049,7 +1179,7 @@ export function ProgramBuilderTab() {
                                           step={1}
                                           value={set.durationMinutes}
                                           onChange={(event) =>
-                                            updateSet(session.id, exercise.id, set.id, {
+                                            updateSet(activeSession.id, exercise.id, set.id, {
                                               durationMinutes: event.target.value,
                                             })
                                           }
@@ -1068,7 +1198,7 @@ export function ProgramBuilderTab() {
                                             step={0.1}
                                             value={set.distanceKm}
                                             onChange={(event) =>
-                                              updateSet(session.id, exercise.id, set.id, {
+                                              updateSet(activeSession.id, exercise.id, set.id, {
                                                 distanceKm: event.target.value,
                                               })
                                             }
@@ -1091,7 +1221,7 @@ export function ProgramBuilderTab() {
                                       step={0.5}
                                       value={set.rpe}
                                       onChange={(event) =>
-                                        updateSet(session.id, exercise.id, set.id, {
+                                        updateSet(activeSession.id, exercise.id, set.id, {
                                           rpe: event.target.value,
                                         })
                                       }
@@ -1109,7 +1239,7 @@ export function ProgramBuilderTab() {
                                       step={5}
                                       value={set.restSeconds}
                                       onChange={(event) =>
-                                        updateSet(session.id, exercise.id, set.id, {
+                                        updateSet(activeSession.id, exercise.id, set.id, {
                                           restSeconds: event.target.value,
                                         })
                                       }
@@ -1122,7 +1252,7 @@ export function ProgramBuilderTab() {
                                         type="checkbox"
                                         checked={set.isWarmup}
                                         onChange={(event) =>
-                                          updateSet(session.id, exercise.id, set.id, {
+                                          updateSet(activeSession.id, exercise.id, set.id, {
                                             isWarmup: event.target.checked,
                                           })
                                         }
@@ -1134,7 +1264,7 @@ export function ProgramBuilderTab() {
                                       type="button"
                                       disabled={exercise.sets.length <= 1}
                                       onClick={() =>
-                                        removeSet(session.id, exercise.id, set.id)
+                                        removeSet(activeSession.id, exercise.id, set.id)
                                       }
                                       aria-label={`Remove set ${setIndex + 1}`}
                                       className="mb-1 rounded-md p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30"
@@ -1149,7 +1279,7 @@ export function ProgramBuilderTab() {
                             <div className="mt-2.5 flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => addSet(session, exercise)}
+                                onClick={() => addSet(activeSession, exercise)}
                                 className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
                               >
                                 <Plus className="h-3 w-3" aria-hidden="true" />
@@ -1160,14 +1290,15 @@ export function ProgramBuilderTab() {
                                 Recommended rest auto-filled per set — warm-ups 75s, top sets 240s, back-offs 180s.
                               </span>
                             </div>
+                              </div>
+                            ) : null}
                           </div>
                         )
                       })
                     )}
                   </div>
                 </article>
-              )
-            })}
+            ) : null}
           </section>
         </div>
 

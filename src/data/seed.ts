@@ -172,6 +172,8 @@ interface SeedLogArgs {
   trainerFeedback?: WorkoutLog['trainerFeedback']
   rejectionReason?: string | null
   reviewedAt?: string | null
+  lowHpWarning?: boolean
+  hpAtWorkout?: number
 }
 
 function roundToStep(value: number, step: number): number {
@@ -282,6 +284,8 @@ function buildSeedLog(args: SeedLogArgs): WorkoutLog {
     trainerFeedback: args.trainerFeedback ?? null,
     rejectionReason: args.rejectionReason ?? null,
     reviewedAt: args.reviewedAt ?? null,
+    ...(args.hpAtWorkout != null ? { hpAtWorkout: args.hpAtWorkout } : {}),
+    ...(args.lowHpWarning ? { lowHpWarning: true } : {}),
   }
 }
 
@@ -1269,7 +1273,7 @@ export function buildSeedWorld(referenceDate: Date = new Date()): WorldState {
       tierId: 'athlete',
       trainerId: 'trainer-kaze',
       sprite: { kind: 'preset', presetId: 'wind-runner' },
-      hp: { current: 168, max: 180 },
+      hp: { current: 50, max: 180 },
       attributes: { STR: 16, END: 38, AGI: 35, GRIP: 14, POSTURE: 28 },
       xp: 3920,
       streakDays: 31,
@@ -1547,6 +1551,19 @@ export function buildSeedWorld(referenceDate: Date = new Date()): WorldState {
       energy: 9,
       notes: 'Restorative strides and hips. Ready for easy miles.',
     }),
+    buildRecoveryLog(now, {
+      id: 'rec-ren-7',
+      characterId: 'char-ren',
+      daysAgo: 0,
+      sleepHours: 5,
+      sleepQuality: 3,
+      restingHeartRate: 58,
+      soreness: 8,
+      fatigue: 8,
+      stress: 7,
+      energy: 3,
+      notes: 'Rough night with barely five hours of sleep. Legs heavy and sore from stacked mileage — clearly overcooked.',
+    }),
   ]
 
   const exerciseCodex = EXERCISE_CODEX.map((entry) => ({ ...entry }))
@@ -1739,6 +1756,7 @@ export function buildSeedWorld(referenceDate: Date = new Date()): WorldState {
                 reviewedAt: timestampDaysAgo(now, entry.daysAgo, 12),
               },
         reviewedAt: index === 3 ? null : timestampDaysAgo(now, entry.daysAgo, 12),
+        ...(index === 3 ? { hpAtWorkout: 28, lowHpWarning: true } : {}),
       }),
     )
   })
