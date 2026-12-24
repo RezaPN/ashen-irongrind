@@ -10,6 +10,8 @@ import type {
   Exercise,
   ExerciseCategory,
   ExerciseDifficulty,
+  MealEntry,
+  MealSlot,
   NutritionCheckIn,
   NutritionPlan,
   OnboardingDraft,
@@ -38,6 +40,7 @@ import { DEFAULT_SPRITE_PRESET_ID, getSpritePreset } from '../data/sprites'
 import { createId } from '../utils/id'
 import { getMonthKey, getWeekKey, toDateKey } from '../utils/date'
 import { getSafeVideoLink } from '../utils/video'
+import { isMealPhotoDataUrl } from '../utils/image'
 import {
   appendLedgerTransaction,
   applyWorkoutApproval,
@@ -181,12 +184,14 @@ export interface RecoveryLogResult extends ActionOutcome {
 export interface NutritionCheckInInput {
   characterId: string
   date?: string
-  calories: number
-  proteinG: number
-  carbsG: number
-  fatG: number
+  calories?: number
+  proteinG?: number
+  carbsG?: number
+  fatG?: number
   waterMl: number
   notes?: string
+  meals?: MealEntry[]
+  mealPhotoDataUrl?: string | null
 }
 
 export interface NutritionCheckInResult extends ActionOutcome {
@@ -345,6 +350,11 @@ export interface WorldActions {
   logNutritionCheckIn: (
     input: NutritionCheckInInput,
   ) => NutritionCheckInResult
+  reviewNutritionCheckIn: (
+    checkInId: string,
+    action: 'approve' | 'needs_revision',
+    feedback?: string,
+  ) => ActionOutcome
   updateCharacterSprite: (input: {
     characterId: string
     sprite: SpriteConfig
@@ -431,6 +441,61 @@ function normalizeEvidenceUrl(
     }
   }
   return { ok: true, url: safe.url }
+}
+
+const VALID_MEAL_SLOTS: readonly MealSlot[] = [
+  'breakfast',
+  'lunch',
+  'dinner',
+  'snack',
+]
+
+function normalizeMealEntries(
+  raw: readonly MealEntry[] | undefined,
+): { ok: true; meals: MealEntry[] } | { ok: false; error: string } {
+  if (!raw || raw.length === 0) return { ok: true, meals: [] }
+  if (raw.length > 60) {
+    return { ok: false, error: 'Too many meal entries (max 60 per day).' }
+  }
+  const meals: MealEntry[] = []
+  for (const entry of raw) {
+    if (entry.slot !== undefined && !VALID_MEAL_SLOTS.includes(entry.slot)) {
+      return {
+        ok: false,
+        error: 'Meal slot must be breakfast, lunch, dinner, or snack when provided.',
+      }
+    }
+    const label = (entry.label ?? entry.name ?? '').trim()
+    const name = (entry.name ?? entry.label ?? '').trim()
+    if (!label && !name) {
+      return { ok: false, error: 'Every meal entry needs a name or label.' }
+    }
+    const numbers = [entry.calories, entry.proteinG, entry.carbsG, entry.fatG]
+    if (numbers.some((value) => !Number.isFinite(value) || value < 0)) {
+      return {
+        ok: false,
+        error: `${label || name}: enter non-negative numbers for calories and macros.`,
+      }
+    }
+    if (entry.photoDataUrl && !isMealPhotoDataUrl(entry.photoDataUrl)) {
+      return {
+        ok: false,
+        error: 'Meal photo must be a compressed JPEG/PNG/WebP image data URL under 200 KB.',
+      }
+    }
+    meals.push({
+      ...(entry.slot !== undefined ? { slot: entry.slot } : {}),
+      label: (label || name).slice(0, 80),
+      name: (name || label).slice(0, 80),
+      serving: (entry.serving ?? '').trim().slice(0, 60),
+      calories: Math.round(entry.calories),
+      proteinG: Math.round(entry.proteinG),
+      carbsG: Math.round(entry.carbsG),
+      fatG: Math.round(entry.fatG),
+      ...(entry.photoDataUrl ? { photoDataUrl: entry.photoDataUrl } : {}),
+    })
+  }
+  return { ok: true, meals }
 }
 
 function buildLogExercises(
@@ -2110,23 +2175,6 @@ export const useWorldStore = create<WorldStore>()(
         if (!plan) {
           return { ok: false, error: 'No nutrition plan is assigned to this character.' }
         }
-        const actuals = {
-          calories: input.calories,
-          proteinG: input.proteinG,
-          carbsG: input.carbsG,
-          fatG: input.fatG,
-          waterMl: input.waterMl,
-        }
-        if (
-          Object.values(actuals).some(
-            (value) => !Number.isFinite(value) || value < 0,
-          )
-        ) {
-          return {
-            ok: false,
-            error: 'Enter valid non-negative numbers for every provision.',
-          }
-        }
         const date = input.date ?? toDateKey()
         if (
           state.nutritionCheckIns.some(
@@ -2137,6 +2185,49 @@ export const useWorldStore = create<WorldStore>()(
           return {
             ok: false,
             error: 'Provisions for this date are already recorded. Return tomorrow.',
+          }
+        }
+
+        const mealResult = normalizeMealEntries(input.meals)
+        if (!mealResult.ok) return { ok: false, error: mealResult.error }
+        const rawPhoto = input.mealPhotoDataUrl
+        if (rawPhoto != null && rawPhoto.trim().length > 0 && !isMealPhotoDataUrl(rawPhoto)) {
+          return {
+            ok: false,
+            error:
+              'Meal photo must be a compressed JPEG/PNG/WebP image data URL under 200 KB.',
+          }
+        }
+        const mealPhotoDataUrl =
+          rawPhoto != null && rawPhoto.trim().length > 0 ? rawPhoto : undefined
+
+        const mealTotals = mealResult.meals.reduce(
+          (totals, meal) => ({
+            calories: totals.calories + meal.calories,
+            proteinG: totals.proteinG + meal.proteinG,
+            carbsG: totals.carbsG + meal.carbsG,
+            fatG: totals.fatG + meal.fatG,
+          }),
+          { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+        )
+        const hasMeals = mealResult.meals.length > 0
+        const actuals = {
+          calories: hasMeals ? mealTotals.calories : (input.calories ?? Number.NaN),
+          proteinG: hasMeals ? mealTotals.proteinG : (input.proteinG ?? Number.NaN),
+          carbsG: hasMeals ? mealTotals.carbsG : (input.carbsG ?? Number.NaN),
+          fatG: hasMeals ? mealTotals.fatG : (input.fatG ?? Number.NaN),
+          waterMl: input.waterMl,
+        }
+        if (
+          Object.values(actuals).some(
+            (value) => !Number.isFinite(value) || value < 0,
+          )
+        ) {
+          return {
+            ok: false,
+            error: hasMeals
+              ? 'Enter a valid non-negative water amount.'
+              : 'Enter valid non-negative numbers for every provision.',
           }
         }
 
@@ -2162,6 +2253,9 @@ export const useWorldStore = create<WorldStore>()(
           createdAt: nowIso,
           xpAwarded,
           soulsAwarded,
+          reviewStatus: 'pending',
+          ...(mealResult.meals.length > 0 ? { meals: mealResult.meals } : {}),
+          ...(mealPhotoDataUrl ? { mealPhotoDataUrl } : {}),
         }
 
         const nextCheckIns = [...state.nutritionCheckIns, checkIn]
@@ -2238,6 +2332,70 @@ export const useWorldStore = create<WorldStore>()(
           message: compliant
             ? `Provisions kept (${adherencePercent}%) — +${xpAwarded} XP, +${soulsAwarded} Souls.`
             : `Check-in saved at ${adherencePercent}% — reach 75% for provisions rewards.`,
+        }
+      },
+
+      reviewNutritionCheckIn: (checkInId, action, feedback) => {
+        const state = get()
+        const checkIn = state.nutritionCheckIns.find(
+          (entry) => entry.id === checkInId,
+        )
+        if (!checkIn) return { ok: false, error: 'Nutrition check-in not found.' }
+        if (action !== 'approve' && action !== 'needs_revision') {
+          return { ok: false, error: 'Unknown nutrition review action.' }
+        }
+        if (action === 'approve' && checkIn.reviewStatus === 'approved') {
+          return {
+            ok: true,
+            duplicate: true,
+            message:
+              'Check-in already approved — no extra Souls or XP were granted, and the photo stays cleared.',
+          }
+        }
+
+        const trimmedFeedback = (feedback ?? '').trim()
+        const coachFeedback = trimmedFeedback.length > 0 ? trimmedFeedback : undefined
+        const nowIso = new Date().toISOString()
+
+        let updated: NutritionCheckIn
+        if (action === 'approve') {
+          const hadLegacyPhoto = Boolean(checkIn.mealPhotoDataUrl)
+          const clearedMeals = checkIn.meals?.map((meal) => ({
+            ...meal,
+            photoDataUrl: undefined,
+            photoClearedAt: meal.photoClearedAt ?? nowIso,
+          }))
+          updated = {
+            ...checkIn,
+            reviewStatus: 'approved',
+            coachFeedback,
+            mealPhotoDataUrl: undefined,
+            photoClearedAt: hadLegacyPhoto ? nowIso : checkIn.photoClearedAt,
+            ...(clearedMeals ? { meals: clearedMeals } : {}),
+          }
+        } else {
+          updated = {
+            ...checkIn,
+            reviewStatus: 'needs_revision',
+            coachFeedback,
+          }
+        }
+
+        set({
+          nutritionCheckIns: state.nutritionCheckIns.map((entry) =>
+            entry.id === checkInId ? updated : entry,
+          ),
+        })
+
+        return {
+          ok: true,
+          duplicate: false,
+          message:
+            action === 'approve'
+              ? checkIn.mealPhotoDataUrl
+                ? 'Check-in approved — meal photo deleted from storage.'
+                : 'Check-in approved.'
+              : 'Revision requested for this nutrition check-in.',
         }
       },
 

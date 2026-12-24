@@ -432,6 +432,23 @@ export interface NutritionPlan {
   updatedAt: string
 }
 
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack'
+
+export interface MealEntry {
+  slot?: MealSlot
+  label?: string
+  name: string
+  serving: string
+  calories: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+  photoDataUrl?: string
+  photoClearedAt?: string
+}
+
+export type NutritionReviewStatus = 'pending' | 'approved' | 'needs_revision'
+
 export interface NutritionCheckIn {
   id: string
   characterId: string
@@ -447,6 +464,11 @@ export interface NutritionCheckIn {
   createdAt: string
   xpAwarded: number
   soulsAwarded: number
+  meals?: MealEntry[]
+  mealPhotoDataUrl?: string
+  reviewStatus?: NutritionReviewStatus
+  coachFeedback?: string
+  photoClearedAt?: string
 }
 
 export interface BodyWeightLog {
