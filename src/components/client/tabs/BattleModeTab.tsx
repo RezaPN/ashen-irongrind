@@ -218,6 +218,10 @@ function BattleSession({
   const { character, levelInfo, accent } = ctx
 
   const overworked = getOverworkedStatus(character, recoveryLogs)
+  const hpPercent =
+    character.hp.max > 0 ? (character.hp.current / character.hp.max) * 100 : 100
+  const lowHp = hpPercent <= 35 || overworked.level === 'critical'
+  const lowHpCritical = hpPercent <= 20 || overworked.level === 'critical'
   const evidenceSafe = evidenceUrl.trim().length === 0 ? null : getSafeVideoLink(evidenceUrl)
   const evidenceInvalid = evidenceUrl.trim().length > 0 && !evidenceSafe
 
@@ -476,7 +480,37 @@ function BattleSession({
           </section>
         ) : (
           <>
-            {overworked.level !== 'none' ? (
+            {lowHp ? (
+              <div
+                role="status"
+                className={`flex items-start gap-3 rounded-2xl border px-4 py-3.5 ${
+                  lowHpCritical
+                    ? 'border-crimson-500/50 bg-crimson-500/[0.12]'
+                    : 'border-gold-400/40 bg-gold-400/[0.08]'
+                }`}
+              >
+                <TriangleAlert
+                  className={`mt-0.5 h-5 w-5 shrink-0 ${
+                    lowHpCritical ? 'text-crimson-300' : 'text-gold-300'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-sm font-bold text-bone-50">
+                    {lowHpCritical
+                      ? 'Critical Vitality — Rest or Deload Strongly Advised'
+                      : 'Low Vitality — Rest or Deload Advised'}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-bone-200">
+                    {character.hp.current}/{character.hp.max} HP ({Math.round(hpPercent)}%).
+                    Never train through pain or injury — recover or deload first.
+                    You are not locked out: you can still continue and log this
+                    session, and your coach will be alerted with a Low HP Workout
+                    warning.
+                  </p>
+                </div>
+              </div>
+            ) : overworked.level !== 'none' ? (
               <div
                 role="alert"
                 className={`flex items-start gap-3 rounded-2xl border px-4 py-3.5 ${

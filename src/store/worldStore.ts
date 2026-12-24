@@ -1681,6 +1681,12 @@ export const useWorldStore = create<WorldStore>()(
         const summary = summarizeExercises(built.exercises)
         const logId = createId('LOG')
         const submissionId = createId('SUB')
+        const hpAtWorkout = character.hp.current
+        const hpPercentBefore =
+          character.hp.max > 0 ? character.hp.current / character.hp.max : 1
+        const lowHpWarning =
+          hpPercentBefore <= 0.35 ||
+          getOverworkedStatus(character, state.recoveryLogs).level === 'critical'
 
         const log: WorkoutLog = {
           id: logId,
@@ -1705,6 +1711,8 @@ export const useWorldStore = create<WorldStore>()(
           baseSouls: session.soulsReward,
           soulsAwarded: 0,
           xpAwarded: 0,
+          hpAtWorkout,
+          ...(lowHpWarning ? { lowHpWarning: true } : {}),
         }
 
         const submission: WorkoutSubmission = {
@@ -1724,6 +1732,8 @@ export const useWorldStore = create<WorldStore>()(
           approvedSouls: null,
           rejectionReason: null,
           reviewTransactionId: null,
+          hpAtWorkout,
+          ...(lowHpWarning ? { lowHpWarning: true } : {}),
         }
 
         const prs = detectNewPersonalRecords(
@@ -1880,6 +1890,12 @@ export const useWorldStore = create<WorldStore>()(
         }
 
         const logId = createId('LOG')
+        const hpAtWorkout = character.hp.current
+        const hpPercentBefore =
+          character.hp.max > 0 ? character.hp.current / character.hp.max : 1
+        const lowHpWarning =
+          hpPercentBefore <= 0.35 ||
+          getOverworkedStatus(character, state.recoveryLogs).level === 'critical'
         const names = built.exercises.map((exercise) => exercise.exerciseName)
         const title = `Wandering Grind — ${names.slice(0, 3).join(', ')}${
           names.length > 3 ? ` +${names.length - 3}` : ''
@@ -1911,6 +1927,8 @@ export const useWorldStore = create<WorldStore>()(
           trainerFeedback: null,
           rejectionReason: null,
           reviewedAt: null,
+          hpAtWorkout,
+          ...(lowHpWarning ? { lowHpWarning: true } : {}),
         }
 
         const prs = detectNewPersonalRecords(

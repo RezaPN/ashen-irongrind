@@ -51,6 +51,8 @@ export function OverviewTab({
       characterId: submission.characterId,
       title: submission.workoutTitle,
       occurredAt: submission.submittedAt,
+      lowHpWarning: Boolean(submission.lowHpWarning),
+      hpAtWorkout: submission.hpAtWorkout,
     }))
   const pendingGrindReviews = workoutLogs
     .filter(
@@ -62,11 +64,14 @@ export function OverviewTab({
       characterId: log.characterId,
       title: log.title,
       occurredAt: log.performedAt,
+      lowHpWarning: Boolean(log.lowHpWarning),
+      hpAtWorkout: log.hpAtWorkout,
     }))
   const pendingReviews = [...pendingContractReviews, ...pendingGrindReviews].sort(
     (left, right) =>
       new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime(),
   )
+  const lowHpAlerts = pendingReviews.filter((item) => item.lowHpWarning)
 
   const pendingRedemptions = rewardRedemptions
     .filter((redemption) => redemption.status === 'PENDING')
@@ -223,8 +228,15 @@ export function OverviewTab({
                       <Clock className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-slate-900">
-                        {item.title}
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-900">
+                        <span className="truncate">{item.title}</span>
+                        {item.lowHpWarning ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-rose-700 uppercase">
+                            <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                            Low HP Workout
+                            {item.hpAtWorkout != null ? ` · ${item.hpAtWorkout} HP` : ''}
+                          </span>
+                        ) : null}
                       </p>
                       <p className="mt-0.5 text-xs text-slate-500">
                         {client?.name ?? 'Unknown client'} ·{' '}
@@ -284,6 +296,45 @@ export function OverviewTab({
               )
             })}
 
+            {lowHpAlerts.slice(0, 4).map((item) => {
+              const client = characters.find(
+                (character) => character.id === item.characterId,
+              )
+              return (
+                <div
+                  key={`lowhp:${item.kind}:${item.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
+                      <HeartPulse className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-900">
+                        {client?.name ?? 'Unknown client'}
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-rose-700 uppercase">
+                          <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                          Low HP Workout
+                        </span>
+                      </p>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">
+                        {item.kind} · {item.title} · HP at workout{' '}
+                        {item.hpAtWorkout != null ? `${item.hpAtWorkout}` : '—'} — review
+                        recovery needs and advise rest or deload.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenReviewQueue}
+                    className="shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                  >
+                    Review
+                  </button>
+                </div>
+              )
+            })}
+
             {alertClients.slice(0, 4).map(({ character, vitality }) => (
               <div
                 key={`alert:${character.id}`}
@@ -326,7 +377,8 @@ export function OverviewTab({
 
             {pendingReviews.length === 0 &&
             pendingRedemptions.length === 0 &&
-            alertClients.length === 0 ? (
+            alertClients.length === 0 &&
+            lowHpAlerts.length === 0 ? (
               <div className="flex flex-col items-center px-5 py-10 text-center">
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
                   <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
@@ -414,6 +466,12 @@ export function OverviewTab({
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      {log.lowHpWarning ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-rose-700 uppercase">
+                          <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                          Low HP Workout
+                        </span>
+                      ) : null}
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${sourceStyle}`}
                       >

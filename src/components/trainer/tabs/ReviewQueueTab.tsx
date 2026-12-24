@@ -168,6 +168,10 @@ function ReviewItemCard({ item, clientName, prs }: ReviewItemCardProps) {
   const warmup = log ? getWarmupSummary(log) : { total: 0, completed: 0 }
   const hasExerciseEvidence =
     log?.exercises.some((exercise) => Boolean(exercise.evidenceVideoUrl)) ?? false
+  const lowHpWarning = Boolean(
+    item.log?.lowHpWarning || item.submission?.lowHpWarning,
+  )
+  const hpAtWorkout = item.log?.hpAtWorkout ?? item.submission?.hpAtWorkout
 
   const announce = (next: ResultBanner) => {
     setResult(next)
@@ -356,6 +360,13 @@ function ReviewItemCard({ item, clientName, prs }: ReviewItemCardProps) {
               >
                 {isContract ? 'Oath Contract' : 'Wandering Grind'}
               </span>
+              {lowHpWarning ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-rose-700 uppercase">
+                  <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                  Low HP Workout
+                  {hpAtWorkout != null ? ` · ${hpAtWorkout} HP` : ''}
+                </span>
+              ) : null}
               <span className="text-xs text-slate-500">
                 {clientName} · {formatCoachDateTime(item.occurredAt)}
               </span>

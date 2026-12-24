@@ -198,6 +198,8 @@ export interface WorkoutSubmission {
   approvedSouls: number | null
   rejectionReason: string | null
   reviewTransactionId: string | null
+  lowHpWarning?: boolean
+  hpAtWorkout?: number
 }
 
 export type PointTransactionType =
@@ -359,6 +361,8 @@ export interface WorkoutLog {
   trainerFeedback?: TrainerFeedback | null
   rejectionReason?: string | null
   reviewedAt?: string | null
+  lowHpWarning?: boolean
+  hpAtWorkout?: number
 }
 
 export type PersonalRecordType =

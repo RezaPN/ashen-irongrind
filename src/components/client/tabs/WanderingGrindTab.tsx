@@ -27,6 +27,7 @@ import {
   type SoulsAffinityTier,
 } from '../../../store/souls'
 import { getAttributeGainsForExercises } from '../../../store/rewards'
+import { getOverworkedStatus } from '../../../store/progression'
 import { getPreviousExerciseSets, summarizeSets } from '../../../store/analytics'
 import { getSafeVideoLink } from '../../../utils/video'
 import { createId } from '../../../utils/id'
@@ -149,6 +150,7 @@ export function WanderingGrindTab({ onNavigate }: WanderingGrindTabProps) {
   const classes = useWorldStore((state) => state.classes)
   const trainers = useWorldStore((state) => state.trainers)
   const workoutLogs = useWorldStore((state) => state.workoutLogs)
+  const recoveryLogs = useWorldStore((state) => state.recoveryLogs)
   const logIndependentWorkout = useWorldStore((state) => state.logIndependentWorkout)
 
   const [search, setSearch] = useState('')
@@ -170,6 +172,12 @@ export function WanderingGrindTab({ onNavigate }: WanderingGrindTabProps) {
 
   if (!ctx) return null
   const { character, accent } = ctx
+
+  const overworked = getOverworkedStatus(character, recoveryLogs)
+  const hpPercent =
+    character.hp.max > 0 ? (character.hp.current / character.hp.max) * 100 : 100
+  const lowHp = hpPercent <= 35 || overworked.level === 'critical'
+  const lowHpCritical = hpPercent <= 20 || overworked.level === 'critical'
 
   const muscles = [...new Set(exerciseCodex.map((entry) => entry.primaryMuscle))].sort()
   const categories = [...new Set(exerciseCodex.map((entry) => entry.category))]
@@ -455,6 +463,37 @@ export function WanderingGrindTab({ onNavigate }: WanderingGrindTabProps) {
           </div>
         ) : null}
       </section>
+
+      {lowHp ? (
+        <div
+          role="status"
+          className={`flex items-start gap-3 rounded-2xl border px-4 py-3.5 ${
+            lowHpCritical
+              ? 'border-crimson-500/50 bg-crimson-500/[0.12]'
+              : 'border-gold-400/40 bg-gold-400/[0.08]'
+          }`}
+        >
+          <TriangleAlert
+            className={`mt-0.5 h-5 w-5 shrink-0 ${
+              lowHpCritical ? 'text-crimson-300' : 'text-gold-300'
+            }`}
+            aria-hidden="true"
+          />
+          <div>
+            <p className="text-sm font-bold text-bone-50">
+              {lowHpCritical
+                ? 'Critical Vitality — Rest or Deload Strongly Advised'
+                : 'Low Vitality — Rest or Deload Advised'}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-bone-200">
+              {character.hp.current}/{character.hp.max} HP ({Math.round(hpPercent)}%).
+              Never train through pain or injury — recover or deload first. You are
+              not locked out: you can still log this Grind, and your coach will be
+              alerted with a Low HP Workout warning.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <section className="rounded-2xl border border-white/[0.08] bg-ash-900/70 p-5 shadow-panel">
