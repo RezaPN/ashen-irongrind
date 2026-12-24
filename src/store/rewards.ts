@@ -44,6 +44,7 @@ export function createEcho(
     tone,
     text: templates[index] ?? templates[0],
     createdAt,
+    isSystem: true,
   }
 }
 

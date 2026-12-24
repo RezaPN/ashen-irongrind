@@ -5,7 +5,9 @@ import type {
   Character,
   CharacterClassId,
   CosmeticSlot,
+  EchoCategory,
   EchoMessage,
+  EchoVisibility,
   EquippedCosmetics,
   Exercise,
   ExerciseCategory,
@@ -204,6 +206,15 @@ export interface NutritionCheckInResult extends ActionOutcome {
   echoes?: EchoMessage[]
 }
 
+export interface EchoPostInput {
+  characterId: string
+  text: string
+  category: EchoCategory
+  visibility: EchoVisibility
+  videoUrl?: string | null
+  photoDataUrl?: string | null
+}
+
 export interface CharacterMutationResult extends ActionOutcome {
   transactionId?: string
   redemptionId?: string
@@ -355,6 +366,13 @@ export interface WorldActions {
     action: 'approve' | 'needs_revision',
     feedback?: string,
   ) => ActionOutcome
+  createEchoPost: (input: EchoPostInput) => ActionOutcome
+  toggleEchoReaction: (
+    echoId: string,
+    characterId: string,
+    reactionKey: string,
+  ) => ActionOutcome
+  deleteEchoPost: (echoId: string, characterId: string) => ActionOutcome
   updateCharacterSprite: (input: {
     characterId: string
     sprite: SpriteConfig
@@ -449,6 +467,17 @@ const VALID_MEAL_SLOTS: readonly MealSlot[] = [
   'dinner',
   'snack',
 ]
+
+const VALID_ECHO_CATEGORIES: readonly EchoCategory[] = [
+  'progress',
+  'pr',
+  'relic',
+  'general',
+]
+
+const VALID_ECHO_VISIBILITIES: readonly EchoVisibility[] = ['global', 'coach']
+
+const VALID_ECHO_REACTIONS: readonly string[] = ['ember', 'respect', 'hype']
 
 function normalizeMealEntries(
   raw: readonly MealEntry[] | undefined,
@@ -2415,6 +2444,148 @@ export const useWorldStore = create<WorldStore>()(
                 : 'Check-in approved.'
               : 'Revision requested for this nutrition check-in.',
         }
+      },
+
+      createEchoPost: (input) => {
+        const state = get()
+        const character = state.characters.find(
+          (entry) => entry.id === input.characterId,
+        )
+        if (!character) return { ok: false, error: 'Character not found.' }
+
+        const text = (input.text ?? '').trim()
+        if (!text) {
+          return {
+            ok: false,
+            error: 'Write a message before sharing your Echo.',
+          }
+        }
+        if (text.length > 600) {
+          return {
+            ok: false,
+            error: 'Echo messages must be 600 characters or fewer.',
+          }
+        }
+        if (!VALID_ECHO_CATEGORIES.includes(input.category)) {
+          return { ok: false, error: 'Choose a valid Echo category.' }
+        }
+        if (!VALID_ECHO_VISIBILITIES.includes(input.visibility)) {
+          return {
+            ok: false,
+            error: 'Choose Global or Same Coach only visibility.',
+          }
+        }
+
+        const rawVideo = (input.videoUrl ?? '').trim()
+        let videoUrl: string | undefined
+        if (rawVideo.length > 0) {
+          const safeVideo = getSafeVideoLink(rawVideo)
+          if (!safeVideo) {
+            return {
+              ok: false,
+              error:
+                'Enter a valid YouTube watch / youtu.be / shorts link or another safe http(s) URL.',
+            }
+          }
+          videoUrl = safeVideo.url
+        }
+
+        const rawPhoto = (input.photoDataUrl ?? '').trim()
+        if (rawPhoto.length > 0 && !isMealPhotoDataUrl(rawPhoto)) {
+          return {
+            ok: false,
+            error:
+              'Echo photo must be a compressed JPEG/PNG/WebP image data URL under 200 KB.',
+          }
+        }
+        const photoDataUrl = rawPhoto.length > 0 ? rawPhoto : undefined
+        const tone =
+          input.category === 'pr'
+            ? 'pr'
+            : input.category === 'general'
+              ? 'oath'
+              : 'milestone'
+        const post: EchoMessage = {
+          id: createId('ECHO'),
+          characterId: character.id,
+          tone,
+          text,
+          createdAt: new Date().toISOString(),
+          authorName: character.name,
+          authorClassId: character.classId,
+          trainerId: character.trainerId,
+          category: input.category,
+          visibility: input.visibility,
+          reactions: {},
+          isSystem: false,
+          ...(videoUrl ? { videoUrl } : {}),
+          ...(photoDataUrl ? { photoDataUrl } : {}),
+        }
+
+        set({ echoMessages: [...state.echoMessages, post] })
+        return {
+          ok: true,
+          message:
+            input.visibility === 'coach'
+              ? 'Echo shared with your coach circle.'
+              : 'Echo shared across All Realms.',
+        }
+      },
+
+      toggleEchoReaction: (echoId, characterId, reactionKey) => {
+        const state = get()
+        const echo = state.echoMessages.find((entry) => entry.id === echoId)
+        if (!echo) return { ok: false, error: 'Echo post not found.' }
+        const character = state.characters.find(
+          (entry) => entry.id === characterId,
+        )
+        if (!character) return { ok: false, error: 'Character not found.' }
+        if (!VALID_ECHO_REACTIONS.includes(reactionKey)) {
+          return { ok: false, error: 'Unknown reaction.' }
+        }
+
+        const reactions: Record<string, string[]> = { ...(echo.reactions ?? {}) }
+        const current = reactions[reactionKey] ?? []
+        const active = current.includes(characterId)
+        const next = active
+          ? current.filter((id) => id !== characterId)
+          : [...current, characterId]
+        if (next.length > 0) {
+          reactions[reactionKey] = next
+        } else {
+          delete reactions[reactionKey]
+        }
+
+        set({
+          echoMessages: state.echoMessages.map((entry) =>
+            entry.id === echoId ? { ...entry, reactions } : entry,
+          ),
+        })
+        return {
+          ok: true,
+          message: active ? 'Reaction removed.' : 'Reaction added.',
+        }
+      },
+
+      deleteEchoPost: (echoId, characterId) => {
+        const state = get()
+        const echo = state.echoMessages.find((entry) => entry.id === echoId)
+        if (!echo) return { ok: false, error: 'Echo post not found.' }
+        const isSystem =
+          echo.isSystem ?? (!echo.authorName && echo.category === undefined)
+        if (isSystem) {
+          return { ok: false, error: 'System echoes cannot be deleted.' }
+        }
+        if (echo.characterId !== characterId) {
+          return {
+            ok: false,
+            error: 'You can only delete your own Echo posts.',
+          }
+        }
+        set({
+          echoMessages: state.echoMessages.filter((entry) => entry.id !== echoId),
+        })
+        return { ok: true, message: 'Echo post deleted.' }
       },
 
       updateCharacterSprite: (input) => {

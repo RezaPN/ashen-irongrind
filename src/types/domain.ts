@@ -416,12 +416,25 @@ export type EchoTone =
   | 'oath'
   | 'warning'
 
+export type EchoCategory = 'progress' | 'pr' | 'relic' | 'general'
+
+export type EchoVisibility = 'global' | 'coach'
+
 export interface EchoMessage {
   id: string
   characterId: string | null
   tone: EchoTone
   text: string
   createdAt: string
+  authorName?: string
+  authorClassId?: CharacterClassId
+  trainerId?: TrainerId
+  category?: EchoCategory
+  visibility?: EchoVisibility
+  videoUrl?: string
+  photoDataUrl?: string
+  reactions?: Record<string, string[]>
+  isSystem?: boolean
 }
 
 export interface NutritionPlan {
